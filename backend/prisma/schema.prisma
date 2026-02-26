@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ListingStatus {
+  PENDING_REVIEW
+  ACTIVE
+  SOLD
+  ARCHIVED
+  REJECTED
+}
+
+enum NotificationType {
+  MESSAGE
+  PRICE_DROP
+  VERIFICATION
+  LISTING
+  SYSTEM
+}
+
+model User {
+  id            String       @id @default(uuid())
+  email         String       @unique
+  passwordHash  String
+  fullName      String?
+  phone         String?
+  role          UserRole
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  sellerProfile SellerProfile?
+  listings      Listing[]    @relation("SellerListings")
+
+  conversationLinks ConversationParticipant[]
+  sentMessages      Message[] @relation("SenderMessages")
+  notifications     Notification[]
+
+  @@index([role])
+  @@index([createdAt])
+}
+
+model SellerProfile {
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationNotes  String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Listing {
+  id             String       @id @default(uuid())
+  sellerId       String
+  title          String
+  make           String
+  model          String
+  year           Int
+  priceCents     Int
+  mileage        Int
+  conditionLabel String       @default("Used")
+  fuelType       String
+  transmission   String
+  city           String
+  state          String
+  lat            Decimal?     @db.Decimal(9, 6)
+  lng            Decimal?     @db.Decimal(9, 6)
+  description    String
+  status         ListingStatus @default(PENDING_REVIEW)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  seller User @relation("SellerListings", fields: [sellerId], references: [id], onDelete: Restrict)
+  images ListingImage[]
+
+  conversationLinks Conversation[]
+
+  @@index([sellerId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([city, state, priceCents])
+}
+
+model ListingImage {
+  id          String   @id @default(uuid())
+  listingId   String
+  storagePath String
+  isPrimary   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, isPrimary])
+}
+
+model Conversation {
+  id         String   @id @default(uuid())
+  listingId  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  participants ConversationParticipant[]
+  messages Message[]
+
+  @@index([listingId])
+  @@index([updatedAt(sort: Desc)])
+}
+
+model ConversationParticipant {
+  conversationId String
+  userId         String
+  lastReadAt     DateTime?
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId, lastReadAt])
+}
+
+model Message {
+  id             String   @id @default(uuid())
+  conversationId String
+  senderId       String
+  content        String
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SenderMessages", fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@index([senderId, createdAt(sort: Desc)])
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  userId      String
+  type        NotificationType
+  title       String
+  body        String
+  isRead      Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+}
